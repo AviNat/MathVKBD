@@ -22,10 +22,10 @@ window.MathJax = {
  */
 const LIBRARIES = [
     { name: "MathJax", local: "mathjax/tex-svg.js", remote: "https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js" },
-    { name: "fullKbdLib-v4", local: "fullKbdLib-v4.js", remote: "https://raw.githack.com/AviNat/MathVKBD/main/fullKbdLib-v4.js" },
-    { name: "kbdTests", local: "kbdTests.js", remote: "https://raw.githack.com/AviNat/MathVKBD/main/kbdTests.js" },
-    { name: "mathCheck", local: "mathCheck.js", remote: "https://raw.githack.com/AviNat/MathVKBD/main/mathCheck.js" },
-    { name: "mathQuestion", local: "mathQuestion.js", remote: "https://raw.githack.com/AviNat/MathVKBD/main/mathQuestion.js" }
+    { name: "fullKbdLib-v4", local: "fullKbdLib-v4.js", remote: "https://avinat.github.io/MathVKBD/fullKbdLib-v4.js" },
+    { name: "kbdTests", local: "kbdTests.js", remote: "https://avinat.github.io/MathVKBD/kbdTests.js" },
+    { name: "mathCheck", local: "mathCheck.js", remote: "https://avinat.github.io/MathVKBD/mathCheck.js" },
+    { name: "mathQuestion", local: "mathQuestion.js", remote: "https://avinat.github.io/MathVKBD/mathQuestion.js" }
 ];
 const LOADED_FROM = {};
 function loadScript(src) {
@@ -254,7 +254,7 @@ details > summary h2 { display: inline; }
         <label title="Numerical input: the score 0 to 1">Score input <input type="text" id="qScoreInput" size="6" value="ans1"></label>
         <label title="String input: the saved answer and its feedback">State input <input type="text" id="qStateInput" size="6" value="ans2"></label></div>
       <label style="grid-column:1/-1;flex-wrap:wrap">Library folder (fullKbdLib-v4.js, mathCheck.js, mathQuestion.js)
-        <input type="text" id="qLibrary" style="width:100%" value="https://raw.githack.com/AviNat/MathVKBD/main/"></label>
+        <input type="text" id="qLibrary" style="width:100%" value="https://avinat.github.io/MathVKBD/"></label>
     </div>
   </section>
   <section>
@@ -1586,7 +1586,7 @@ const QUESTION_DEFAULTS = {
     target: "stack", questionId: "question1", displayChars: 0,
     review: { grade: true, feedback: true, reference: true },
     inputs: { score: "ans1", state: "ans2" },
-    libraryUrl: "https://raw.githack.com/AviNat/MathVKBD/main/"
+    libraryUrl: "https://avinat.github.io/MathVKBD/"
 };
 
 function readQuestionSettings() {
