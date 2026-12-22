@@ -33,7 +33,9 @@
 /* 0.11.0 (2026-10-31): teacher mistakes matched for every kind of answer (not only a wrong expression value), after
    the references; a mistake's own rubric category (mistake.category); its message in another language when the
    feedback language has none */
-const VERSION = "0.11.0";
+/* 0.11.1 (2026-12-22): the feedback shows a variable as its key does - the LaTeX the keyboard puts in the AST (Δx for
+   the variable dx, α for alpha), a Greek name as its letter; grading ignores it (stripSrc) */
+const VERSION = "0.11.1";
 
 /* ============================================================
    DEFAULTS
@@ -240,9 +242,12 @@ function parseInput(x) {
     return x || null;
 }
 
-/* the node without editor ids - for keys, seeds and exact comparison */
+/*
+ * The node without editor ids - for keys, seeds and exact comparison. Without a variable's LaTeX too (0.11.1, only for
+ * showing it): an answer typed before the keyboard added it compares the same as one typed after.
+ */
 function stripSrc(node) {
-    return JSON.parse(JSON.stringify(node, function (k, v) { return k === "src" ? undefined : v; }));
+    return JSON.parse(JSON.stringify(node, function (k, v) { return k === "src" || k === "latex" ? undefined : v; }));
 }
 
 function hashString(s) {
@@ -1185,13 +1190,34 @@ function lawNoteFor(step, rules) {
 const REL_LATEX = { less: "<", greater: ">", lessEqual: "\\le", greaterEqual: "\\ge", notEqual: "\\ne", approximate: "\\approx", equal: "=",
     memberOf: "\\in", notMemberOf: "\\notin" };
 
+/*
+ * A variable as its key shows it (0.11.1): the LaTeX the keyboard put in the AST (\Delta x for dx, \alpha), else the
+ * LaTeX of a variable of that name somewhere in the answers being compared (VAR_LATEX - a name in the rules, or a
+ * reference saved before the keyboard added it), else a Greek letter's name as the letter (alpha → α), else the name.
+ */
+const GREEK_NAMES = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa", "lambda", "mu",
+    "nu", "xi", "rho", "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega",
+    "Gamma", "Delta", "Theta", "Lambda", "Xi", "Pi", "Sigma", "Upsilon", "Phi", "Psi", "Omega"];
+let VAR_LATEX = {};
+function collectVariableLatex(nodes) {
+    const map = {};
+    nodes.forEach(function (n) {
+        if (n) walk(n, function (v) { if (v.type === "variable" && v.latex && !map[v.name]) map[v.name] = v.latex; });
+    });
+    return map;
+}
+function variableLatex(name) {
+    const tex = VAR_LATEX[name] || (GREEK_NAMES.indexOf(name) >= 0 ? "\\" + name : null);
+    return tex ? "{" + tex + "}" : name;          // braces: \Delta x next to y is not \Delta xy
+}
+
 function latex(node, parentPrec) {
     if (!node) return "?";
     const p = parentPrec || 0;
     const wrap = function (s, prec) { return prec < p ? "\\left(" + s + "\\right)" : s; };
     switch (node.type) {
         case "number": return String(node.value);
-        case "variable": return node.name;
+        case "variable": return node.latex ? "{" + node.latex + "}" : variableLatex(node.name);
         case "indexedVariable": return latex(node.variable) + "_{" + latex(node.subscript) + "}";
         case "constant": return node.name === "pi" ? "\\pi" : node.name === "infinity" ? "\\infty" : node.name;
         case "integral":
@@ -1850,7 +1876,7 @@ function runFormChecks(student, reference, rules, add) {
             };
             ok = alone(l, r) || alone(r, l);
         }
-        if (!ok) add(lvl, "not-isolated", { variable: name }, [student]);
+        if (!ok) add(lvl, "not-isolated", { variable: variableLatex(name) }, [student]);
     }
 }
 
@@ -3092,12 +3118,16 @@ function logicJoin(op) {
 }
 
 function compare(student, reference, rules, rubric, options) {
-    const saved = LOGIC;
+    const saved = LOGIC, savedLatex = VAR_LATEX;
     LOGIC = { notation: (options && options.logicNotation) || "symbols", language: (options && options.language) || "en" };
+    /* the variables' LaTeX from both answers (the student's, as typed now, has it even when an old reference has not) */
+    const plain = function (x) { const v = parseInput(x); return v && v.answer !== undefined && v.type === undefined ? parseInput(v.answer) : v; };
+    VAR_LATEX = collectVariableLatex([plain(student)].concat((Array.isArray(reference) ? reference : [reference]).map(plain)));
     try {
         return compareWith(student, reference, rules, rubric, options);
     } finally {
         LOGIC = saved;
+        VAR_LATEX = savedLatex;
     }
 }
 

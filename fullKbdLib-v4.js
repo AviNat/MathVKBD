@@ -3,7 +3,7 @@
  * No part of this file may be copied, modified or distributed without the written permission of the copyright holder.
  */
 /*
- * MoodleMathKeyboard V4 (version 4.3.0 - MoodleMathKeyboard.version)
+ * MoodleMathKeyboard V4 (version 4.5.0 - MoodleMathKeyboard.version)
  * Reusable structured mathematical expression editor and keyboard.
  *
  * Host page requirements:
@@ -59,6 +59,9 @@ let DEFAULT_CONFIG = {
         { id: "y", label: "y", latex: "y" },
         { id: "z", label: "z", latex: "z" }
     ],
+    deltaVariables: [],     // ["x", "t"]: keys Δx, Δt in the variables panel - one variable each, named dx, dt (4.4.0);
+                            // an item may be { id: "theta", latex: "\\theta", label: "θ" }
+    subscriptLevels: 1,     // 2: a subscript in a subscript, E_{K_A}; 3: one more level (4.5.0)
     functions: {
         logarithmic: true,
         trigonometric: true,
@@ -86,7 +89,7 @@ let DEFAULT_CONFIG = {
         inequalities: true,
         logic: true
     },
-    unitCategories: null,   // null = all unit groups; else { length: true, time: true, ... }
+    unitCategories: null,   // null = all unit groups but force / pressure (4.4.0); else { length: true, pressure: true, ... }
     displayChars: null,     // width of the answer box in characters; null = the container's whole width
     getValueFunc: null,
     setValueFunc: null,
@@ -412,6 +415,8 @@ let TOOLTIP_TEXT = {
     "Subscript": { he: "אינדקס תחתון", ar: "رمز سفلي" },
     "Pi": { he: "פאי", ar: "باي" },
     "Variables and constants": { he: "משתנים וקבועים", ar: "متغيرات وثوابت" },
+    "Change (Δ)": { he: "שינוי (Δ)", ar: "التغيّر (Δ)" },
+    "Change in": { he: "השינוי ב-", ar: "التغيّر في " },
     "Functions": { he: "פונקציות", ar: "دوال" },
     "Structures": { he: "מבנים", ar: "بنى" },
     "Symbols": { he: "סמלים", ar: "رموز" },
@@ -1568,6 +1573,20 @@ MoodleMathKeyboard.prototype.insertFixedExponent = function(exponentText) {
     if (this.insertIntoSequence(node)) {
         this.changed();
     }
+};
+/* how many subscripts the cursor is in: 0 outside, 1 in x_□, 2 in E_{K_□} (config.subscriptLevels, 4.5.0) */
+MoodleMathKeyboard.prototype.subscriptDepth = function () {
+    let depth = 0;
+    let id = this.cursor.seqId;
+    let info = this.findParent(this.editorAST, id);
+
+    while (info && info.parent) {
+        if (info.parent.type === "indexedVariable" && info.key === "subscript") depth += 1;
+        id = info.parent.id;
+        info = this.findParent(this.editorAST, id);
+    }
+
+    return depth;
 };
 MoodleMathKeyboard.prototype.insertSubscript = function () {
     if (!this.syntaxAllows("subscript")) return;
@@ -3401,6 +3420,8 @@ MoodleMathKeyboard.prototype.semanticFromDefinition = function(node, def) {
         }
     }
 
+    if (semanticDef.latexIfDifferent && node.latex && node.latex !== node.name) result.latex = node.latex;
+
     if (!def.children) return result;
 
     for (key in def.children) {
@@ -4399,6 +4420,66 @@ MoodleMathKeyboard.prototype.buildVariablesPanel = function (body) {
             });
         })(this.config.variables[i]);
     }
+    this.buildDeltaKeys(body);
+};
+/*
+ * Δx, Δt, Δv (4.4.0, config.deltaVariables): "the change in x" is one quantity in junior high, before dx. Each key
+ * puts one variable - name "d" + the letter (dx, the name the teacher's answer uses), shown as \Delta x - so Δx·Δt is
+ * two factors, not Δ·x·Δ·t, and DEL removes all of Δx. A letter that is one of config.variables takes its LaTeX
+ * (theta → \Delta \theta). The tooltip names the letter as it looks ("Change in θ"): the item's label, else that
+ * variable's label, else the Greek letter of a Greek name, else the name.
+ */
+let GREEK_LETTERS = {
+    alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι",
+    kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "φ",
+    chi: "χ", psi: "ψ", omega: "ω",
+    Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Upsilon: "Υ", Phi: "Φ",
+    Psi: "Ψ", Omega: "Ω"
+};
+MoodleMathKeyboard.prototype.getDeltaDefinitions = function () {
+    let list = this.config.deltaVariables || [];
+    let result = [];
+    let i;
+    let j;
+    let item;
+    let name;
+    let latex;
+    let shown;
+    for (i = 0; i < list.length; i += 1) {
+        /* "x", or { id: "theta", latex: "\\theta", label: "θ" } for a letter that is not one of the variables */
+        item = typeof list[i] === "string" ? { id: list[i].trim() } : list[i] || {};
+        name = typeof item.id === "string" ? item.id : "";
+        if (!name) continue;
+        latex = item.latex || name;
+        shown = item.label || "";
+        for (j = 0; j < this.config.variables.length; j += 1) {
+            if (this.config.variables[j].id !== name) continue;
+            if (this.config.variables[j].latex) latex = this.config.variables[j].latex;
+            if (!shown && this.config.variables[j].label) shown = this.config.variables[j].label;
+        }
+        if (!shown || shown === name) shown = GREEK_LETTERS[name] || name;
+        result.push({ id: "d" + name, label: "d" + name, latex: "\\Delta " + latex, of: shown });
+    }
+    return result;
+};
+MoodleMathKeyboard.prototype.buildDeltaKeys = function (body) {
+    let self = this;
+    let defs = this.getDeltaDefinitions();
+    let row = null;
+    let i;
+    if (!defs.length) return;
+    this.addPanelHeading(body, this.getLocalizedText("Change (Δ)"));
+    for (i = 0; i < defs.length; i += 1) {
+        if (i % 4 === 0) row = this.makeRow(body);
+        (function (def) {
+            let button = self.makeButton(row, def.latex, null, function () {
+                self.insertVariable(def, false);
+            });
+            let words = self.getLocalizedText("Change in");
+            if (!/[\s-]$/.test(words)) words += " ";          // "Change in x", "השינוי ב-x"
+            button.title = words + def.of;
+        })(defs[i]);
+    }
 };
 MoodleMathKeyboard.prototype.buildFunctionsPanel = function (body) {
     let self = this;
@@ -4603,12 +4684,13 @@ MoodleMathKeyboard.prototype.makeClearUnitButton = function(parent) {
 /*
  * unitCategories: { length: true, time: true, ... }
  * A group is shown if its own name or its category name is true.
- * Missing / null unitCategories -> show everything.
+ * Missing / null unitCategories -> show everything but the category added later (forceAndPressure, 4.4.0), which
+ * shows only when named, so the panel of questions made before stays the same.
  */
 MoodleMathKeyboard.prototype.isUnitGroupEnabled = function(categoryName, groupName) {
     let filter = this.config.unitCategories;
 
-    if (!filter) return true;
+    if (!filter) return categoryName !== "forceAndPressure";
 
     return filter[groupName] === true || filter[categoryName] === true;
 };
@@ -5034,11 +5116,14 @@ let NODE_DEFS = {
         /* a Greek variable (latex \Psi) shows as the letter; braces keep \psi x from reading as \psix */
         render: function(kbd, node) { return kbd.identifierLatex(node.name, node.latex); },
 
+        /* latexIfDifferent (4.4.0): the key's LaTeX goes into the AST when it is not the name (\Delta x for dx,
+           \alpha for alpha), so the feedback shows the variable as its key does; the checker ignores it in grading */
         semantic: {
             type: "variable",
             copy: {
                 name: "name"
-            }
+            },
+            latexIfDifferent: true
         }
     },
    constant: {
@@ -6374,8 +6459,17 @@ let SYNTAX_RULES = {
         }
     },
 
-    subscript: { allow: ["digit","variable","plus","minus", "symbol", "comma"],
-        valueType: VALUE_TYPE.SUBSCRIPT
+    /*
+     * A subscript in a subscript (E_{K_A}, 4.5.0): only with config.subscriptLevels > 1, up to that many levels, and
+     * not in a vector's point index (A_1B_2 - a letter there starts the next point).
+     */
+    subscript: { allow: ["digit","variable","plus","minus", "symbol", "comma", "subscript"],
+        valueType: VALUE_TYPE.SUBSCRIPT,
+        validate: function(kbd, action) {
+            if (action !== "subscript") return true;
+            if (kbd.vectorPointIndexContext()) return false;
+            return kbd.subscriptDepth() < (Number(kbd.config.subscriptLevels) || 1);
+        }
      },
 
     limitTarget: { allow: ["digit","decimal","variable","subscript", "constant","plus","minus","simpleFraction", "sqrt", 
@@ -6843,6 +6937,45 @@ let UNIT_GROUPS = {
                 ]
             }
         }
+    },
+
+    /*
+     * 4.4.0: shown only when unitCategories names it or one of its groups ({ forceAndPressure: true }, { force: true },
+     * { pressure: true }) - see isUnitGroupEnabled. Not named "pressure": a category name turns on all its groups, so
+     * { pressure: true } shows the pressure units only. scale = in pascal (N for force). Middle school science: N/m²,
+     * N/cm², Pa; weather maps hPa; atm, mmHg, bar for air, tyres and diving.
+     */
+    forceAndPressure: {
+        title: {
+            en: "Force and pressure",
+            he: "כוח ולחץ",
+            ar: "القوة والضغط"
+        },
+
+        groups: {
+            force: {
+                title: { en: "Force", he: "כוח", ar: "القوة" },
+
+                units: [
+                    { value: "N", scale: 1, symbol: "N", latex: "\\mathrm{N}", en: "newton", he: "ניוטון", ar: "نيوتن" }
+                ]
+            },
+
+            pressure: {
+                title: { en: "Pressure", he: "לחץ", ar: "الضغط" },
+
+                units: [
+                    { value: "Pa", scale: 1, symbol: "Pa", latex: "\\mathrm{Pa}", en: "pascal", he: "פסקל", ar: "باسكال" },
+                    { value: "hPa", scale: 100, symbol: "hPa", latex: "\\mathrm{hPa}", en: "hectopascal", he: "הקטופסקל", ar: "هكتوباسكال" },
+                    { value: "kPa", scale: 1000, symbol: "kPa", latex: "\\mathrm{kPa}", en: "kilopascal", he: "קילופסקל", ar: "كيلوباسكال" },
+                    { value: "N/m^2", scale: 1, symbol: "N/m²", latex: "\\frac{\\mathrm{N}}{\\mathrm{m^2}}", en: "newton per square meter", he: "ניוטון למטר רבוע", ar: "نيوتن لكل متر مربع" },
+                    { value: "N/cm^2", scale: 10000, symbol: "N/cm²", latex: "\\frac{\\mathrm{N}}{\\mathrm{cm^2}}", en: "newton per square centimeter", he: "ניוטון לסנטימטר רבוע", ar: "نيوتن لكل سنتيمتر مربع" },
+                    { value: "atm", scale: 101325, symbol: "atm", latex: "\\mathrm{atm}", en: "atmosphere", he: "אטמוספרה", ar: "ضغط جوي" },
+                    { value: "mmHg", scale: 133.322, symbol: "mmHg", latex: "\\mathrm{mmHg}", en: "millimeter of mercury", he: "מילימטר כספית", ar: "مليمتر زئبق" },
+                    { value: "bar", scale: 100000, symbol: "bar", latex: "\\mathrm{bar}", en: "bar", he: "בר", ar: "بار" }
+                ]
+            }
+        }
     }
 };
 
@@ -6980,7 +7113,13 @@ MoodleMathKeyboard.prototype.destroy = function () {
  * 4.2.7 (2026-10-29): config.displayChars - the answer box's width in characters (empty: the whole width).
  * 4.2.8 (2026-10-30): < and > on the computer keyboard (when the Relations group is on).
  * 4.3.0 (2026-10-31): a click on the display puts the cursor at the place nearest the click (placeCursorAt).
+ * 4.4.0 (2026-12-22): config.deltaVariables - Δx, Δt keys in the variables panel (one variable each, dx, dt); force
+ * and pressure units (N, Pa, hPa, kPa, N/m², N/cm², atm, mmHg, bar), shown when unitCategories names them (force,
+ * pressure or forceAndPressure). getAST(): a variable whose key's LaTeX is not its name carries it (latex: "\\Delta x",
+ * "\\alpha") - for the feedback.
+ * 4.5.0 (2026-12-22): config.subscriptLevels - a subscript in a subscript (E_{K_A}) with 2, one more level with 3;
+ * 1 (the default) as before.
  */
-MoodleMathKeyboard.version = "4.3.0";
+MoodleMathKeyboard.version = "4.5.0";
 window.MoodleMathKeyboard = MoodleMathKeyboard;
 })();

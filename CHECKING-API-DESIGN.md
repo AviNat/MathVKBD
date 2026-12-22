@@ -2,7 +2,7 @@
 
 Status: **design, 2026-10-21; client-side version 0.1.0 implemented the same day** - `mathCheck.js`,
 tests `mathCheckTests.js` (`node mathCheckTests.js`, 75 cases) and `mathCheckTestHarness.html` (+8 cases typed on the
-real keyboard), and `mathCheckPlayground.html` (two keyboards, the rule switches, the equivalence ladder and the sample
+real keyboard), and `mathCheckBuilder.html` (called the playground until 2026-12-22) (two keyboards, the rule switches, the equivalence ladder and the sample
 points). 0.2.0: equations and relations in the ladder - a last step `equationForms` (law `equationTransforms`):
 (left − right) = 0 divided by the leading coefficient, so terms moved between the sides and both sides multiplied by a
 number give the same canonical form (scaling only with `statements.scaleEquation`; for < and ≤ a positive factor only). Also `statements.sameSolutions` (true | "note" | false): when left − right is not

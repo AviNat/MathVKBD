@@ -85,6 +85,15 @@ let CASES = [
     { group: "Subscripts", name: "DEL subscript content then subscript", keys: "x _ n DEL DEL", expect: "x" },
     { group: "Subscripts", name: "DEL after subscript deletes it whole", keys: "x _ n + 1 → DEL", expect: "∅" },
     { group: "Subscripts", name: "← into subscript, DEL", keys: "x _ n + 1 → ← DEL", expect: "x_(+ n ?)" },
+    /* a subscript in a subscript, E_{K_A} (config.subscriptLevels, 4.5.0) */
+    { group: "Subscripts", name: "no subscript in a subscript by default", keys: "u _ A _", expect: "u_A" },
+    { group: "Subscripts", name: "two levels: u_{A_B}", keys: "u _ A _ B", config: { subscriptLevels: 2 }, expect: "u_A_B" },
+    { group: "Subscripts", name: "two levels: no third", keys: "u _ A _ B _", config: { subscriptLevels: 2 }, expect: "u_A_B" },
+    { group: "Subscripts", name: "three levels", keys: "u _ A _ B _ 1", config: { subscriptLevels: 3 }, expect: "u_A_B_1" },
+    { group: "Subscripts", name: "→ back to the outer subscript", keys: "u _ A _ B → + 1", config: { subscriptLevels: 2 }, expect: "u_(+ A_B 1)" },
+    { group: "Subscripts", name: "→ → out of both", keys: "u _ A _ B → → + 1", config: { subscriptLevels: 2 }, expect: "(+ u_A_B 1)" },
+    { group: "Subscripts", name: "DEL the inner subscript", keys: "u _ A _ B DEL DEL", config: { subscriptLevels: 2 }, expect: "u_A" },
+    { group: "Subscripts", name: "two levels, a number inside", keys: "u _ n _ 1", config: { subscriptLevels: 2 }, expect: "u_n_1" },
 
     /* Signs and relations */
     { group: "Signs & relations", name: "a ± b", keys: "a ± b", expect: "(plusMinus a b)" },

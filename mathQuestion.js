@@ -5,7 +5,7 @@
 /*
  * MathQuestion - a math keyboard question in Moodle STACK (STACK-JS) or in any other system (version MathQuestion.version).
  *
- * All student-side code is here; the playground (mathCheckPlayground.html, tab "5. Question code") generates only the
+ * All student-side code is here; the builder (mathCheckBuilder.html, tab "5. Question code") generates only the
  * configuration and a fixed template, as the chemistry builder does (chemistryLib/STACKJS-DESIGN.md):
  *
  *   MathQuestion.mountStackJs(stack_js, config)       inside a STACK [[iframe]] - loads MathJax itself

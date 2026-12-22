@@ -7,7 +7,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mathCheck playground</title>
+<title>mathCheck builder</title>
 <script>
 window.MathJax = {
     loader: { load: ["[tex]/html"] },
@@ -137,7 +137,7 @@ details > summary h2 { display: inline; }
 </head>
 <body>
 <header>
-  <h1>mathCheck playground</h1>
+  <h1>mathCheck builder</h1>
   <span class="sub">1. Define the keyboard the student will get. 2. Type a reference answer and a student answer with it; the check runs on every change. Click a keyboard to type into it with the computer keyboard.
     <br><span id="sources">Loading the libraries…</span></span>
   <a href="mathCheckHelp.html" target="_blank" rel="noopener" style="color:#fff;font-weight:600;margin-inline-start:auto"
@@ -228,7 +228,7 @@ details > summary h2 { display: inline; }
       <span id="copyPackageMsg" class="hint"></span></h2>
     <div class="hint">The file's content. In the exercise page: create the keyboard from <code>keyboard</code>, and on
       submit call <code>MathCheck.compare(keyboard.getAST(), reference, rules, rubric, { language })</code>.
-      The <code>playground</code> part is only for opening the file here again.</div>
+      The <code>playground</code> part (its name from before the builder was renamed) is only for opening the file here again.</div>
     <textarea id="packageJson" readonly spellcheck="false"></textarea>
   </section>
 </main>
@@ -701,6 +701,8 @@ const KB_GROUPS = [
     ] },
     { title: "Variables", fields: [
         { path: "variables", label: "Variables (comma separated; Greek: the α button, or by name: alpha, Psi…)", type: "text", wide: true, placeholder: "x, y", greek: true },
+        { path: "deltaVariables", label: "Δ keys - the change in a quantity, one symbol each (x, t, theta → Δx, Δt, Δθ; Greek: the α button, or by name: theta, Theta; in the answer they are the variables dx, dt, dtheta)", type: "text", wide: true, placeholder: "x, t", greek: true },
+        { path: "subscriptLevels", label: "Subscript levels (2: a subscript in a subscript, E_{K_A})", type: "select", options: ["1", "2", "3"] },
         { path: "acceptLowercaseVariables", label: "Any lowercase letter typed", type: "check" },
         { path: "acceptUppercaseVariables", label: "Any uppercase letter typed", type: "check" }
     ] },
@@ -737,7 +739,9 @@ const KB_GROUPS = [
         { path: "unitCategories.time", label: "Time", type: "check" },
         { path: "unitCategories.speed", label: "Speed", type: "check" },
         { path: "unitCategories.acceleration", label: "Acceleration", type: "check" },
-        { path: "unitCategories.mass", label: "Mass", type: "check" }
+        { path: "unitCategories.mass", label: "Mass", type: "check" },
+        { path: "unitCategories.force", label: "Force (N)", type: "check" },
+        { path: "unitCategories.pressure", label: "Pressure (Pa, hPa, kPa, N/m², N/cm², atm, mmHg, bar)", type: "check" }
     ] }
 ];
 
@@ -745,13 +749,16 @@ const KB_GROUPS = [
 const ALL_ON = {
     multiplicationSymbol: "cdot", logicNotation: "symbols", enableEquals: true, complexNumbers: true, sets: true,
     implicitMultiply: true, showImplicitMultiply: true, placeholderTooltips: true, fixedCalculusVariable: "",
-    variables: "x, y, z, a, b, n, t, alpha", acceptLowercaseVariables: true, acceptUppercaseVariables: true,
+    variables: "x, y, z, a, b, n, t, alpha", deltaVariables: "", subscriptLevels: "1", acceptLowercaseVariables: true, acceptUppercaseVariables: true,
     functions: { logarithmic: true, trigonometric: true, inverseTrigonometric: true, hyperbolic: true, inverseHyperbolic: true, namedFunction: true },
     structures: { absoluteValue: true, integral: true, evaluation: true, summation: true, product: true, limit: true,
         derivative: true, partialDerivative: true, vector: "both" },
     symbols: { general: true, relations: true, logic: true, geometry: true },
     withUnits: true,
-    unitCategories: { length: true, area: true, volume: true, time: true, speed: true, acceleration: true, mass: true }
+    /* force and pressure (2026-12-22) off even here: settings saved before are merged with this preset, and must not
+       get them */
+    unitCategories: { length: true, area: true, volume: true, time: true, speed: true, acceleration: true, mass: true,
+        force: false, pressure: false }
 };
 function preset(name) {
     const p = JSON.parse(JSON.stringify(ALL_ON));
@@ -802,7 +809,9 @@ function readKbForm() {
 function writeKbForm(s) {
     document.querySelectorAll("[data-kb]").forEach(function (el) {
         const v = getPath(s, el.dataset.kb);
-        if (el.type === "checkbox") el.checked = !!v; else el.value = v === undefined || v === null ? "" : v;
+        if (el.type === "checkbox") el.checked = !!v;
+        else if (el.tagName === "SELECT" && (v === undefined || v === null || v === "")) el.selectedIndex = 0;   // a setting older than the file: its first option
+        else el.value = v === undefined || v === null ? "" : v;
     });
 }
 
@@ -857,8 +866,28 @@ document.querySelectorAll(".greek-btn").forEach(function (button) {
     document.addEventListener("click", function (e) { if (!button.parentNode.contains(e.target)) show(false); });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { show(false); button.focus(); } });
 });
-function parseVariables(text) {
+/*
+ * A variable's name is the letter's name (2026-12-22, the user: theta / Theta are the way to enter θ / Θ): a Greek
+ * letter typed or pasted becomes its name - the keyboard, mathCheck and STACK (Maxima) need a name of Latin letters
+ * (dtheta, not dθ). In the Δ field a Δ before the letter is dropped too (Δx → x, Δθ → theta): the key adds the Δ.
+ */
+const GREEK_NAME_OF = {};
+Object.keys(GREEK).forEach(function (name) { GREEK_NAME_OF[GREEK[name]] = name; });
+function variableNames(text, deltaField) {
     return String(text || "").split(/[,\s]+/).filter(Boolean).map(function (v) {
+        if (deltaField && v.length > 1 && (v.charAt(0) === "Δ" || v.charAt(0) === "∆")) v = v.slice(1);
+        return GREEK_NAME_OF[v] || v;
+    }).filter(function (v, i, all) { return all.indexOf(v) === i; });     // θ and theta: one key
+}
+/* the field shows the names too, once the teacher leaves it (not while typing: the cursor would jump) */
+document.querySelectorAll("[data-kb='variables'], [data-kb='deltaVariables']").forEach(function (field) {
+    field.addEventListener("change", function () {
+        const names = variableNames(field.value, field.dataset.kb === "deltaVariables").join(", ");
+        if (names !== field.value.trim()) field.value = names;
+    });
+});
+function parseVariables(text, deltaField) {
+    return variableNames(text, deltaField).map(function (v) {
         return GREEK[v] ? { id: v, label: GREEK[v], latex: "\\" + v } : { id: v, label: v, latex: v };
     });
 }
@@ -875,11 +904,15 @@ function keyboardConfig(s) {
     const c = JSON.parse(JSON.stringify(s));
     c.language = previewLanguage();                 // the tooltips: the student language, not a keyboard setting
     c.variables = parseVariables(s.variables);
+    /* "x, theta" -> ["x", { id: "theta", latex: "\\theta", label: "θ" }] (Δθ even when θ is not one of the variables) */
+    c.deltaVariables = parseVariables(s.deltaVariables, true).map(function (v) { return v.latex === v.id ? v.id : { id: v.id, latex: v.latex, label: v.label }; });
     c.fixedCalculusVariable = (s.fixedCalculusVariable || "").trim() || null;
+    c.subscriptLevels = Number(s.subscriptLevels) || 1;
     return c;
 }
 
 let KB = null;                         // the current settings
+/* the storage keys keep the page's old name (mathCheckPlayground), so settings saved before the rename stay */
 function loadKbSettings() {
     /* settings saved before an option existed get its default (e.g. logicNotation) */
     try { const saved = JSON.parse(localStorage.getItem("mathCheckPlayground.keyboard") || "null"); if (saved) return deepMerge(preset("full"), saved); } catch (e) { /* storage blocked */ }
@@ -968,7 +1001,8 @@ function keyboardChanged() {
     }, 200);
 }
 function keyboardSummary(s) {
-    const vars = parseVariables(s.variables).map(function (v) { return v.label; });
+    const vars = parseVariables(s.variables).map(function (v) { return v.label; })
+        .concat(variableNames(s.deltaVariables, true).map(function (v) { return "Δ" + (GREEK[v] || v); }));
     return "Keyboard: " + (vars.length ? vars.join(", ") : "no variables") + (s.enableEquals ? " · with =" : " · no =");
 }
 function refreshChecker() {
@@ -1358,6 +1392,8 @@ function loadPackage(pkg, name, handle) {
             settings = deepMerge(preset("full"), pkg.keyboard || {});
             settings.variables = (pkg.keyboard && pkg.keyboard.variables || []).map(function (v) { return v.id; }).join(", ");
             settings.fixedCalculusVariable = (pkg.keyboard && pkg.keyboard.fixedCalculusVariable) || "";
+            settings.deltaVariables = (pkg.keyboard && pkg.keyboard.deltaVariables || []).map(function (v) { return v.id || v; }).join(", ");
+            settings.subscriptLevels = String((pkg.keyboard && pkg.keyboard.subscriptLevels) || 1);
         }
         writeKbForm(settings);
         KB = readKbForm();
@@ -1391,7 +1427,7 @@ function loadPackage(pkg, name, handle) {
     check();
     showFileTab();
     if (!(pkg.playground && pkg.playground.referenceEditor)) {
-        window.alert("The file has no typed reference answer for the playground (only its AST): type it again in the checker tab.");
+        window.alert("The file has no typed reference answer for the builder (only its AST): type it again in the checker tab.");
     }
 }
 
@@ -1604,7 +1640,7 @@ function stackCode(q, cfg) {
     const inputs = [q.inputs.score, q.inputs.state].filter(Boolean)
         .map(function (n) { return "[[input:" + n + "]] [[validation:" + n + "]]"; }).join(" ");
     return [
-        "<!-- Math keyboard question \"" + q.questionId + "\" (code version " + QUESTION_CODE_VERSION + "). Made with the mathCheck playground: to change it, open this code (or the exercise file) in the playground. Do not edit by hand. -->",
+        "<!-- Math keyboard question \"" + q.questionId + "\" (code version " + QUESTION_CODE_VERSION + "). Made with the mathCheck builder: to change it, open this code (or the exercise file) in the builder. Do not edit by hand. -->",
         inputs ? "<div style=\"display:none\">" + inputs + "</div>" : "",
         "[[iframe width=\"100%\" height=\"90px\" scrolling=\"false\" title=\"Math keyboard\"]]",
         "[[script src=\"" + libraryFile(q, "fullKbdLib-v4.js") + "\"/]]",
@@ -1633,7 +1669,7 @@ function htmlCode(q, cfg) {
         "<meta charset=\"utf-8\">",
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
         "<title>" + esc(q.questionId) + "</title>",
-        "<!-- Math keyboard question \"" + q.questionId + "\" (code version " + QUESTION_CODE_VERSION + ", stand-alone page). Made with the mathCheck playground: to change the question, open this file in the playground. -->",
+        "<!-- Math keyboard question \"" + q.questionId + "\" (code version " + QUESTION_CODE_VERSION + ", stand-alone page). Made with the mathCheck builder: to change the question, open this file in the builder. -->",
         "<script>window.MathJax = { loader: { load: [\"[tex]/html\"] }, tex: { packages: { \"[+]\": [\"html\"] }, inlineMath: [[\"\\\\(\", \"\\\\)\"]] }, svg: { fontCache: \"global\" } };<\/script>",
         "<script src=\"https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js\"><\/script>",
         "<script src=\"" + esc(libraryFile(q, "fullKbdLib-v4.js")) + "\"><\/script>",
@@ -1652,7 +1688,7 @@ function htmlCode(q, cfg) {
         "<div class=\"actions\"><button type=\"button\" id=\"submit\"></button><button type=\"button\" id=\"again\" hidden></button></div>",
         "<script>",
         "/*",
-        " * The question's configuration (made by the mathCheck playground - change it there, not here).",
+        " * The question's configuration (made by the mathCheck builder - change it there, not here).",
         " *",
         " * Connecting the question to another system - MathQuestion.mount(element, CONFIG, options):",
         " *   options.state     the saved state to start from (what onChange gave, or its JSON text), or null",
